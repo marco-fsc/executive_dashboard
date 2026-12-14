@@ -27,9 +27,29 @@ export function canonicalProgramName(name?: string | null): string {
   return value;
 }
 
-export function matchesProgramName(actualName: string | null | undefined, selectedProgram?: string | null): boolean {
-  if (!selectedProgram) return true;
-  return canonicalProgramName(actualName) === canonicalProgramName(selectedProgram);
+/** One program, several programs, or nothing/empty for all programs. */
+export type ProgramSelection = string | readonly string[] | null | undefined;
+
+function programPredicate(selection: ProgramSelection): ((name: string | null | undefined) => boolean) | null {
+  const selected = typeof selection === "string" ? [selection] : selection ?? [];
+  const wanted = new Set(selected.map(canonicalProgramName).filter(Boolean));
+  if (!wanted.size) return null;
+
+  const cache = new Map<string, boolean>();
+  return (name) => {
+    const key = String(name ?? "");
+    let matches = cache.get(key);
+    if (matches === undefined) {
+      matches = wanted.has(canonicalProgramName(key));
+      cache.set(key, matches);
+    }
+    return matches;
+  };
+}
+
+export function matchesProgramName(actualName: string | null | undefined, selectedProgram?: ProgramSelection): boolean {
+  const inProgram = programPredicate(selectedProgram);
+  return inProgram ? inProgram(actualName) : true;
 }
 
 export const PROGRAM_ORDER = [
@@ -66,12 +86,6 @@ function isYes(v: unknown): boolean {
   return String(v ?? "").toLowerCase() === "yes";
 }
 
-function isoToDate(iso: string | undefined): Date | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
 function windowStartForMonths(months: number): Date {
   const today = new Date();
   const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -80,26 +94,14 @@ function windowStartForMonths(months: number): Date {
   return d;
 }
 
-function endOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
-}
-
 function withinDateFilter(dateIso: string | undefined, filter?: DateFilterSpec | null): boolean {
   if (!dateIso) return false;
   if (!filter) return true;
 
-  const value = isoToDate(dateIso);
-  if (!value) return false;
-
-  if (filter.startDate) {
-    const start = isoToDate(filter.startDate);
-    if (!start || value < start) return false;
-  }
-
-  if (filter.endDate) {
-    const end = isoToDate(filter.endDate);
-    if (!end || value > endOfDay(end)) return false;
-  }
+  // Dataset and filter dates are ISO calendar dates, so both bounds compare inclusively as text.
+  const day = dateIso.slice(0, 10);
+  if (filter.startDate && day < filter.startDate) return false;
+  if (filter.endDate && day > filter.endDate) return false;
 
   return true;
 }
@@ -126,9 +128,10 @@ export function cmList(ds: Dataset, program?: string | null): string[] {
   ).sort();
 }
 
-export function executiveKpis(ds: Dataset, program?: string | null, dateFilter?: DateFilterSpec | null) {
+export function executiveKpis(ds: Dataset, program?: ProgramSelection, dateFilter?: DateFilterSpec | null) {
   let rows = ds.enrollments;
-  if (program) rows = rows.filter((e) => matchesProgramName(e.Name, program));
+  const inProgram = programPredicate(program);
+  if (inProgram) rows = rows.filter((e) => inProgram(e.Name));
 
   // Exclude CAN team from housing KPIs
   rows = rows.filter((e) => !e.Name.toLowerCase().includes(CAN_IDENTIFIER.toLowerCase()));
@@ -247,9 +250,10 @@ export interface ExecutiveOutcomeKpis {
  * - total_positive_outcomes: all exited clients except destinations indicating
  *   place not meant for habitation, death, or jail/prison
  */
-export function executiveOutcomeKpis(ds: Dataset, program?: string | null, dateFilter?: DateFilterSpec | null): ExecutiveOutcomeKpis {
+export function executiveOutcomeKpis(ds: Dataset, program?: ProgramSelection, dateFilter?: DateFilterSpec | null): ExecutiveOutcomeKpis {
   let rows = ds.enrollments;
-  if (program) rows = rows.filter((e) => matchesProgramName(e.Name, program));
+  const inProgram = programPredicate(program);
+  if (inProgram) rows = rows.filter((e) => inProgram(e.Name));
 
   const exitedAll = rows.filter((e) => String(e["Active in Project"]) === "No");
   const exited = dateFilter
@@ -315,9 +319,10 @@ export interface ProgramSummaryRow {
   exit_destinations: ExitDestinationBreakdown[];
 }
 
-export function programSummary(ds: Dataset, program?: string | null, dateFilter?: DateFilterSpec | null): ProgramSummaryRow[] {
+export function programSummary(ds: Dataset, program?: ProgramSelection, dateFilter?: DateFilterSpec | null): ProgramSummaryRow[] {
   let rows = ds.enrollments;
-  if (program) rows = rows.filter((e) => matchesProgramName(e.Name, program));
+  const inProgram = programPredicate(program);
+  if (inProgram) rows = rows.filter((e) => inProgram(e.Name));
 
   const byProg = new Map<string, Enrollment[]>();
   for (const e of rows) {
@@ -625,10 +630,11 @@ export function clientList(
 
 export function serviceCounts(
   ds: Dataset,
-  opts: { items?: string[] | null; dateFilter?: DateFilterSpec | null; program?: string | null }
+  opts: { items?: string[] | null; dateFilter?: DateFilterSpec | null; program?: ProgramSelection }
 ) {
   let svc: ServiceEvent[] = ds.services;
-  if (opts.program) svc = svc.filter((s) => matchesProgramName(s.Name, opts.program));
+  const inProgram = programPredicate(opts.program);
+  if (inProgram) svc = svc.filter((s) => inProgram(s.Name));
 
   if (opts.dateFilter) {
     svc = svc.filter((s) => withinDateFilter(s["Service Attendance Date"], opts.dateFilter));

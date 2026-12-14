@@ -6,7 +6,7 @@ interface ReportConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
   programList: string[];
-  defaultProgram?: string;
+  defaultPrograms?: string[];
   defaultStartDate?: string | null;
   defaultEndDate?: string | null;
 }
@@ -15,13 +15,11 @@ export function ReportConfigModal({
   isOpen,
   onClose,
   programList,
-  defaultProgram,
+  defaultPrograms,
   defaultStartDate,
   defaultEndDate,
 }: ReportConfigModalProps) {
-  const [selectedPrograms, setSelectedPrograms] = useState<string[]>(
-    defaultProgram ? [defaultProgram] : []
-  );
+  const [selectedPrograms, setSelectedPrograms] = useState<string[]>(defaultPrograms ?? []);
   const [startDate, setStartDate] = useState(defaultStartDate ?? "");
   const [endDate, setEndDate] = useState(defaultEndDate ?? "");
   const [includeServices, setIncludeServices] = useState(false);

@@ -8,8 +8,8 @@ const SUBSTANCE_USE_COLS = new Set([
   "Both alcohol and drug use disorders",
 ]);
 
-const TEMP_SERVICE_START_FALLBACK_FROM = "2026-09-01";
-const TEMP_SERVICE_START_FALLBACK_THROUGH = "2026-11-30";
+// Services saved without an attendance date count from this date onward, dated by their start date.
+const SERVICE_START_FALLBACK_FROM = "2026-09-01";
 
 function toISODate(value: unknown, field: string): ISODateString | "" {
   if (typeof value !== "string" || value.trim() === "") return "";
@@ -70,9 +70,11 @@ export function buildDatasetFromRawCsv(csvText: string, sourceFilename?: string)
   }
 
   const rawRows = (parsed.data ?? []).map(cleanRowKeys);
-  const serviceStartDateField = ["Start Start Date", "Start Date Date"].find(
-    (field) => parsed.meta.fields?.includes(field)
-  );
+  const fields = parsed.meta.fields ?? [];
+  const perServiceStartField = ["Start Start Date", "Start Date Date"].find((field) => fields.includes(field));
+  // Exports without a per-service start column still carry the rolled-up `Last Start Date`.
+  const serviceStartDateField =
+    perServiceStartField ?? (fields.includes("Last Start Date") ? "Last Start Date" : undefined);
 
   const services: ServiceEvent[] = [];
 
@@ -113,14 +115,11 @@ type SvcAgg = {
     const serviceStartDate = !attendanceDate && serviceStartDateField
       ? toISODate(raw[serviceStartDateField], serviceStartDateField)
       : "";
-    // Temporary county-export workaround, restricted to the approved service months.
-    const useServiceStartFallback =
-      serviceStartDate >= TEMP_SERVICE_START_FALLBACK_FROM &&
-      serviceStartDate <= TEMP_SERVICE_START_FALLBACK_THROUGH;
+    const useServiceStartFallback = serviceStartDate >= SERVICE_START_FALLBACK_FROM;
     const svcDate =
       attendanceDate ||
       (useServiceStartFallback ? serviceStartDate : "") ||
-      (!hasAttendanceColumn && !serviceStartDateField
+      (!hasAttendanceColumn && !perServiceStartField
         ? toISODate(raw["Last Start Date"], "Last Start Date")
         : "");
     const isServiceInEnrollment = Boolean(

@@ -8,8 +8,8 @@ Live: <https://www.dashboard.firststepcommunities.org>
 ---
 
 ```bash
-cd fsc_dashboard/dashboard
-npx tsx scripts/push-dataset.ts "C:\Users\MarcoDelFava\PycharmProjects\PythonProject\FSC_Code\fsc_dashboard\sac_connection_model client_model 2026-11-09T1029.csv"
+cd C:\Users\MarcoDelFava\PycharmProjects\PythonProject\FSC_Code\fsc_dashboard\dashboard
+npx tsx scripts/push-dataset.ts "C:\Users\MarcoDelFava\PycharmProjects\PythonProject\FSC_Code\fsc_dashboard\sac_connection_model client_model 2026-12-14T1111.csv"
 ```
 
 ## Run Dashboard - 3 Tier report in hmis
@@ -116,14 +116,22 @@ The service date comes from `Service Attendance Date`, falling back to
 `Last Attendance Date`. Populated attendance always takes precedence over service
 start dates, even if a service start date is newer.
 
-As a temporary county-export workaround for **all programs**, when both attendance
-values are blank (or their columns are absent), use `Start Start Date` or
-`Start Date Date` only if that date falls within **September 1 through November 30,
-2026, inclusive**. If both start-date headers exist, `Start Start Date` takes
-precedence. Dates outside that window do not qualify for the workaround.
-The window is explicitly fixed in `dashboard/src/lib/ingest.ts`; it does not roll
-forward each month. The normalized dataset retains the internal field name
-`Service Attendance Date` for compatibility with dashboards and exports.
+Services are sometimes saved in HMIS without an attendance date (most Roseville
+Road and all CAN Team services since October 2026). For **all programs**, when
+both attendance values are blank (or their columns are absent), the service is
+dated by its start date, provided that date is **on or after September 1, 2026**.
+There is no end date. The start date comes from `Start Start Date`, then
+`Start Date Date`; if the export has neither column, the rolled-up
+`Last Start Date` is used. Earlier start dates do not qualify, so history before
+September 2026 is unchanged. The cutoff is fixed in `dashboard/src/lib/ingest.ts`.
+The normalized dataset retains the internal field name `Service Attendance Date`
+for compatibility with dashboards and exports.
+
+`Last Start Date` is one row per client and service item holding only the most
+recent start date and a `Count`. It gives an exact last-service date, but those
+services are counted once, on that latest date. Add the per-service start date
+column to the HMIS report when exact per-period counts of unattended services
+are needed.
 
 A service is included only when its date is on or after `Project Start Date`
 and on or before `Enrollment Exit Date` (falling back to `Project Exit Date`).
@@ -132,20 +140,49 @@ service totals, contact dates, or service-derived risk flags; their enrollment i
 still retained. This filters invalid enrollment associations, not duplicate records
 within overlapping valid enrollments.
 
-Outside the temporary workaround, blank attendance is not replaced with a summary
-or enrollment start date. Undated rows do not count as real services or reminders;
+Before September 2026, blank attendance is not replaced with a summary or
+enrollment start date. Undated rows do not count as real services or reminders;
 undated attempted engagements retain their separate attempted-engagement count.
-The legacy `Last Start Date` fallback is used only when both new service start
-headers and both attendance columns are absent. Date-only values retain their calendar date regardless of server
+For exports with no attendance columns and no per-service start column, the
+legacy `Last Start Date` fallback applies to all dates. Date-only values retain their calendar date regardless of server
 timezone, and invalid nonblank dates reject ingestion.
 
 These rules apply to both web upload routes and the local push script. Existing
 stored datasets must be re-ingested to apply them.
+Both `/clients` and `/supervisor` read these same processed enrollment metrics;
+the supervisor's `Last Real Svc` excludes attempted engagements and reminders.
+Its client drawer includes both active and exited enrollments, sorted by days in
+program. A returning client can therefore appear twice: an exited enrollment with
+an older last-service date, and a current enrollment with a recent one. Services
+after an enrollment's exit must not update that historical enrollment.
+In the supervisor drawer's Clients tab, use the Status filter to show all
+enrollments (the default), active only, or exited only. Click any column header
+to sort, then click it again to reverse the order. Risk sorts by severity;
+Status sorts active versus exited, then by exit date. Missing values sort last
+in either direction. Filtering affects only the client table, not CM totals or
+the Service Log.
 Staff assignments accept either `Assigned Staff` or `Assigned Staff Name`, with
 the former taking precedence when populated.
 
-Run ingestion regression tests from `dashboard` with
-`node --import tsx --test src\lib\ingest.test.ts`.
+Run the regression tests from `dashboard` with
+`node --import tsx --test src\lib\ingest.test.ts src\lib\date-filter.test.ts`.
+
+### Executive Dashboard filters
+
+- **Programs**: tick one or more programs, or leave "All Programs" selected.
+  KPIs, the program summary, services and the Excel export combine the selection.
+- **Date range**: All time (default), This month, Last month (the previous full
+  calendar month), Past 3 / 6 / 12 months (the same day that many months ago
+  through today), Year to date, or Custom range with a start and end date.
+  The resolved dates are shown next to the selector and both ends are inclusive.
+  "Today" is the Pacific-time calendar date.
+
+The date range filters exits (by exit date) and services (by service date).
+Active-client figures such as "No recent contact" always describe current
+active clients as of the latest upload and never include exited clients.
+Filters are kept in the URL (`program`, `range`, `startDate`, `endDate`), so a
+filtered view can be bookmarked; a preset range in a bookmark stays relative to
+the day it is opened.
 
 ### Option A — Upload via browser
 
@@ -177,7 +214,7 @@ The dashboard includes an enhanced PDF report generator that renders the actual 
 ### Using the Report Generator
 
 1. Sign in and navigate to the Executive Dashboard (`/dashboard`)
-2. Apply any desired filters (program, date range)
+2. Apply any desired filters (programs, preset or custom date range)
 3. Click **"Generate Report"** button
 4. In the modal:
    - Select one or more programs (or keep "All Programs")

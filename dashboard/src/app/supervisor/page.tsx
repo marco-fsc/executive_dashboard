@@ -15,6 +15,14 @@ import { CmCardsGroup } from "./CmCardsGroup";
 import type { ClientEntry, ServiceLogEntry } from "./CmCardsGroup";
 
 const APPOINTMENT_REMINDER = "Appointment Reminders";
+const ATTEMPTED_ENGAGEMENT = "Attempted Engagement";
+
+function serviceLogCategory(serviceItem: string): ServiceLogEntry["category"] {
+  const item = serviceItem.toLowerCase();
+  if (item === APPOINTMENT_REMINDER.toLowerCase()) return "reminder";
+  if (item === ATTEMPTED_ENGAGEMENT.toLowerCase()) return "attempted";
+  return "real";
+}
 
 export default async function SupervisorPage({
   searchParams,
@@ -122,9 +130,7 @@ export default async function SupervisorPage({
                     uid: s.uid,
                     service_item: s["Service Item Name"],
                     attendance_date: s["Service Attendance Date"],
-                    category: s["Service Item Name"].toLowerCase() === APPOINTMENT_REMINDER.toLowerCase()
-                      ? "reminder"
-                      : "real",
+                    category: serviceLogCategory(s["Service Item Name"]),
                     program: s.Name,
                   }));
 

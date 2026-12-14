@@ -34,11 +34,13 @@ export interface ClientEntry {
   employment_tenure: string;
 }
 
+export type ServiceLogCategory = "real" | "reminder" | "attempted";
+
 export interface ServiceLogEntry {
   uid: string;
   service_item: string;
   attendance_date: string; // ISO
-  category: "real" | "reminder";
+  category: ServiceLogCategory;
   program: string;
 }
 
@@ -53,17 +55,17 @@ type DrawerTab = "clients" | "service-log";
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
-function CategoryBadge({ cat }: { cat: "real" | "reminder" }) {
-  if (cat === "reminder") {
-    return (
-      <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: 10, fontSize: 11, background: "#fff3cd", color: "#856404", fontWeight: 600 }}>
-        Reminder
-      </span>
-    );
-  }
+const CATEGORY_STYLES: Record<ServiceLogCategory, { label: string; badgeBg: string; badgeColor: string; rowBg: string; rowBorder: string }> = {
+  real: { label: "Service", badgeBg: "#d1e7dd", badgeColor: "#0a3622", rowBg: "#f6fff8", rowBorder: "#b7dfbf" },
+  reminder: { label: "Reminder", badgeBg: "#fff3cd", badgeColor: "#856404", rowBg: "#fffdf0", rowBorder: "#f0d080" },
+  attempted: { label: "Attempted", badgeBg: "#f8d7da", badgeColor: "#842029", rowBg: "#fff5f5", rowBorder: "#f1b0b7" },
+};
+
+function CategoryBadge({ cat }: { cat: ServiceLogCategory }) {
+  const style = CATEGORY_STYLES[cat];
   return (
-    <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: 10, fontSize: 11, background: "#d1e7dd", color: "#0a3622", fontWeight: 600 }}>
-      Service
+    <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: 10, fontSize: 11, background: style.badgeBg, color: style.badgeColor, fontWeight: 600 }}>
+      {style.label}
     </span>
   );
 }
@@ -430,7 +432,7 @@ function ServiceLogTab({ services, totalAttempted }: { services: ServiceLogEntry
         {totalAttempted > 0 && (
           <span>
             <strong style={{ color: "#842029" }}>{totalAttempted}</strong>{" "}
-            <span style={{ color: "var(--color-muted)" }}>attempted (no date — client unavailable)</span>
+            <span style={{ color: "var(--color-muted)" }}>attempted (client unavailable)</span>
           </span>
         )}
       </div>
@@ -454,8 +456,8 @@ function ServiceLogTab({ services, totalAttempted }: { services: ServiceLogEntry
                     alignItems: "center",
                     padding: "6px 10px",
                     borderRadius: 6,
-                    background: s.category === "reminder" ? "#fffdf0" : "#f6fff8",
-                    border: `1px solid ${s.category === "reminder" ? "#f0d080" : "#b7dfbf"}`,
+                    background: CATEGORY_STYLES[s.category].rowBg,
+                    border: `1px solid ${CATEGORY_STYLES[s.category].rowBorder}`,
                     fontSize: 13,
                   }}
                 >

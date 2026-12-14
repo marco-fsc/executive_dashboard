@@ -5,8 +5,9 @@ import { ReportConfigModal } from "./ReportConfigModal";
 
 interface ExportSectionProps {
   uploadedAt: string;
-  exportDateQuery: string;
-  program: string;
+  /** Applied date and program filters, already URL-encoded. */
+  exportQuery: string;
+  programs: string[];
   programList: string[];
   startDate?: string | null;
   endDate?: string | null;
@@ -14,8 +15,8 @@ interface ExportSectionProps {
 
 export function ExportSection({
   uploadedAt,
-  exportDateQuery,
-  program,
+  exportQuery,
+  programs,
   programList,
   startDate,
   endDate,
@@ -30,7 +31,7 @@ export function ExportSection({
         </div>
         <div style={{ display: "flex", gap: 12 }} className="export-buttons">
           <a
-            href={`/api/export?format=excel&report=executive${exportDateQuery ? `&${exportDateQuery}` : ""}${program ? `&program=${encodeURIComponent(program)}` : ""}`}
+            href={`/api/export?format=excel&report=executive${exportQuery ? `&${exportQuery}` : ""}`}
           >
             Export Excel
           </a>
@@ -57,7 +58,7 @@ export function ExportSection({
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         programList={programList}
-        defaultProgram={program}
+        defaultPrograms={programs}
         defaultStartDate={startDate}
         defaultEndDate={endDate}
       />

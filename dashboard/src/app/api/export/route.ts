@@ -28,8 +28,10 @@ export async function GET(req: Request) {
   }
 
   const program = params.get("program");
+  const programs = params.getAll("program").filter(Boolean);
   const dateFilter = report === "executive"
     ? resolveExecutiveDateFilter({
+        range: params.get("range"),
         startDate: params.get("startDate"),
         endDate: params.get("endDate"),
       })
@@ -39,10 +41,10 @@ export async function GET(req: Request) {
     const wb = new ExcelJS.Workbook();
 
     if (report === "executive") {
-      const kpis = executiveKpis(ds, program || null, dateFilter);
+      const kpis = executiveKpis(ds, programs, dateFilter);
       const can = canKpis(ds, dateFilter);
-      const programs = programSummary(ds, program || null, dateFilter);
-      const svc = serviceCounts(ds, { dateFilter, program: program || null });
+      const programRows = programSummary(ds, programs, dateFilter);
+      const svc = serviceCounts(ds, { dateFilter, program: programs });
 
       const s1 = wb.addWorksheet("KPIs");
       s1.addRow(["metric", "value"]);
@@ -70,7 +72,7 @@ export async function GET(req: Request) {
         { header: "cms", key: "cms", width: 8 },
         { header: "avg_cm_load", key: "avg_cm_load", width: 12 },
       ];
-      for (const row of programs) {
+      for (const row of programRows) {
         s2.addRow(row);
       }
 
@@ -148,7 +150,7 @@ export async function GET(req: Request) {
     page.drawText(dsMeta, { x: 50, y: 715, size: 10, font });
 
     if (report === "executive") {
-      const kpis = executiveKpis(ds, program || null, dateFilter);
+      const kpis = executiveKpis(ds, programs, dateFilter);
       let y = 680;
       for (const [k, v] of Object.entries(kpis)) {
         page.drawText(`${k}: ${v}`, { x: 50, y, size: 10, font });

@@ -4,15 +4,22 @@ import { TopNav } from "@/app/_components/TopNav";
 import { SignOutButton } from "@/app/_components/AuthButtons";
 import { ExportSection } from "@/app/_components/ExportSection";
 import { readCurrentDataset } from "@/lib/blob-dataset-store";
-import { resolveExecutiveDateFilter } from "@/lib/date-filter";
-import { executiveKpis, executiveOutcomeKpis, programList, programSummary, serviceCounts } from "@/lib/metrics";
+import { describeDateFilter, resolveExecutiveDateFilter, todayInPacific } from "@/lib/date-filter";
+import { canonicalProgramName, executiveKpis, executiveOutcomeKpis, programList, programSummary, serviceCounts } from "@/lib/metrics";
 import { readAcl, resolveRole, PAGE_ROLES } from "@/lib/acl";
+import { DashboardFilters } from "./DashboardFilters";
 import { ProgramSummaryTable } from "./ProgramSummaryTable";
+
+type QueryValue = string | string[] | undefined;
+
+function firstValue(value: QueryValue): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
 
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ program?: string; startDate?: string; endDate?: string }>;
+  searchParams?: Promise<{ program?: QueryValue; range?: QueryValue; startDate?: QueryValue; endDate?: QueryValue }>;
 }) {
   const session = await auth();
   if (!session) {
@@ -27,23 +34,33 @@ export default async function DashboardPage({
   }
 
   const sp = await searchParams;
-  const rawProgram = sp?.program ?? "";
+  const ds = await readCurrentDataset();
+  const allPrograms = ds ? programList(ds) : [];
+
   // Directors/Supervisors are locked to their assigned program.
   const isLockedRole = userRole.role === "cm_supervisor" || userRole.role === "shelter_supervisor";
-  const program =
-    isLockedRole && userRole.program
-      ? userRole.program
-      : rawProgram;
-  const dateFilter = resolveExecutiveDateFilter({
-    startDate: sp?.startDate,
-    endDate: sp?.endDate,
-  });
+  const lockedProgram = isLockedRole && userRole.program ? userRole.program : null;
+  const requestedPrograms = Array.from(new Set([sp?.program ?? []].flat().map(canonicalProgramName)))
+    .filter((p) => allPrograms.includes(p));
+  // Selecting every program is the same as not filtering.
+  const programs = lockedProgram
+    ? [lockedProgram]
+    : requestedPrograms.length === allPrograms.length ? [] : requestedPrograms;
 
-  const ds = await readCurrentDataset();
-  const exportDateParams = new URLSearchParams();
-  if (dateFilter.startDate) exportDateParams.set("startDate", dateFilter.startDate);
-  if (dateFilter.endDate) exportDateParams.set("endDate", dateFilter.endDate);
-  const exportDateQuery = exportDateParams.toString();
+  const today = todayInPacific();
+  const dateFilter = resolveExecutiveDateFilter(
+    {
+      range: firstValue(sp?.range),
+      startDate: firstValue(sp?.startDate),
+      endDate: firstValue(sp?.endDate),
+    },
+    today
+  );
+
+  const exportParams = new URLSearchParams();
+  if (dateFilter.startDate) exportParams.set("startDate", dateFilter.startDate);
+  if (dateFilter.endDate) exportParams.set("endDate", dateFilter.endDate);
+  for (const p of programs) exportParams.append("program", p);
 
   return (
     <>
@@ -59,53 +76,32 @@ export default async function DashboardPage({
           <>
             <ExportSection
               uploadedAt={ds.meta.uploadedAt}
-              exportDateQuery={exportDateQuery}
-              program={program}
-              programList={programList(ds)}
+              exportQuery={exportParams.toString()}
+              programs={programs}
+              programList={allPrograms}
               startDate={dateFilter.startDate}
               endDate={dateFilter.endDate}
             />
 
-            <form method="get" className="card" style={{ display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap" }}>
-              {isLockedRole ? (
-                <div>
-                  <span style={{ fontSize: 13, color: "var(--color-muted)" }}>Program</span>
-                  <div style={{ marginTop: 4, fontWeight: 600 }}>{program}</div>
-                  <input type="hidden" name="program" value={program} />
-                </div>
-              ) : (
-                <label>
-                  Program
-                  <select name="program" defaultValue={program} style={{ display: "block", marginTop: 6, minWidth: 260 }}>
-                    <option value="">All Programs</option>
-                    {programList(ds).map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+            <DashboardFilters
+              programList={allPrograms}
+              selectedPrograms={lockedProgram ? [] : programs}
+              lockedProgram={lockedProgram}
+              range={dateFilter.range}
+              startDate={dateFilter.startDate}
+              endDate={dateFilter.endDate}
+              today={today}
+            />
 
-              <label>
-                Start date
-                <input type="date" name="startDate" defaultValue={dateFilter.startDate ?? ""} style={{ display: "block", marginTop: 6 }} />
-              </label>
-
-              <label>
-                End date
-                <input type="date" name="endDate" defaultValue={dateFilter.endDate ?? ""} style={{ display: "block", marginTop: 6 }} />
-              </label>
-
-              <button type="submit">Apply</button>
-              {(program || dateFilter.startDate || dateFilter.endDate) ? <a href="/dashboard" style={{ marginLeft: "auto" }}>Reset</a> : <span style={{ marginLeft: "auto" }} />}
-            </form>
+            <p style={{ margin: "10px 2px 0", fontSize: 13, color: "var(--color-muted)" }}>
+              Exits and services: <strong>{describeDateFilter(dateFilter)}</strong>. Active-client figures are current as of the latest upload.
+            </p>
 
             {(() => {
-              const kpis = executiveKpis(ds, program || null, dateFilter);
-              const outcomes = executiveOutcomeKpis(ds, program || null, dateFilter);
-              const programs = programSummary(ds, program || null, dateFilter);
-              const svc = serviceCounts(ds, { dateFilter, program: program || null });
+              const kpis = executiveKpis(ds, programs, dateFilter);
+              const outcomes = executiveOutcomeKpis(ds, programs, dateFilter);
+              const programRows = programSummary(ds, programs, dateFilter);
+              const svc = serviceCounts(ds, { dateFilter, program: programs });
 
               return (
                 <>
@@ -156,7 +152,7 @@ export default async function DashboardPage({
 
                   <div className="card" style={{ overflowX: "auto" }}>
                     <h2 style={{ marginTop: 0, fontSize: 18 }}>Program Summary</h2>
-                    <ProgramSummaryTable programs={programs} />
+                    <ProgramSummaryTable programs={programRows} />
                   </div>
 
                   <div className="card">

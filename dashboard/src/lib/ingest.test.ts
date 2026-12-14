@@ -100,12 +100,13 @@ test("out-of-range reminders and attempts do not affect counts or contact dates"
   assert.equal(enrollment.last_real_service_date, undefined);
 });
 
-test("blank legacy attendance is not replaced by a legacy summary or enrollment start date", () => {
+test("blank attendance before September 2026 is not replaced by a summary or enrollment start date", () => {
+  const august = { "Project Start Date": "2026-08-01", "Project Exit Date": "2026-08-31" };
   const dataset = buildRows([
-    { "Last Start Date": "2026-09-10" },
-    { "Service Item Name": "Appointment Reminders", "Last Start Date": "2026-09-10" },
-    { "Service Item Name": "Attempted Engagement" },
-    { "Service Item Name": "", "Service Attendance Date": "2026-09-15" },
+    { ...august, "Last Start Date": "2026-08-10" },
+    { ...august, "Service Item Name": "Appointment Reminders", "Last Start Date": "2026-08-10" },
+    { ...august, "Service Item Name": "Attempted Engagement" },
+    { ...august, "Service Item Name": "", "Service Attendance Date": "2026-08-15" },
   ]);
   const enrollment = dataset.enrollments[0];
   assert.equal(dataset.services.length, 0);
@@ -113,6 +114,38 @@ test("blank legacy attendance is not replaced by a legacy summary or enrollment 
   assert.equal(enrollment.appointment_reminder_count, 0);
   assert.equal(enrollment.attempted_engagement_count, 1);
   assert.equal(enrollment.last_service_date, undefined);
+});
+
+test("Last Start Date dates services saved without attendance from September 2026 onward", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-14T12:00:00") });
+  const active = { "Project Start Date": "2025-04-22", "Project Exit Date": "", "Active in Project": "Yes" };
+  const dataset = buildRows([
+    { ...active, "Last Start Date": "2026-08-31" },
+    { ...active, "Last Start Date": "2026-09-01" },
+    { ...active, "Last Start Date": "2026-12-10", "Service Item Name": "Staff Transported" },
+    { ...active, "Last Start Date": "2026-12-11", "Service Item Name": "Appointment Reminders" },
+    { ...active, "Last Start Date": "2026-12-12", "Service Item Name": "Attempted Engagement" },
+    { ...active, "Last Start Date": "2026-12-13", "Service Attendance Date": "2026-10-05", "Service Item Name": "Peer Counseling" },
+  ]);
+  const enrollment = dataset.enrollments[0];
+  assert.deepEqual(dataset.services.map((service) => service["Service Attendance Date"]), [
+    "2026-09-01", "2026-12-10", "2026-12-11", "2026-12-12", "2026-10-05",
+  ]);
+  assert.equal(enrollment.service_count, 3);
+  assert.equal(enrollment.appointment_reminder_count, 1);
+  assert.equal(enrollment.attempted_engagement_count, 1);
+  assert.equal(enrollment.last_real_service_date, "2026-12-10");
+  assert.equal(enrollment.last_service_date, "2026-12-11");
+  const [client] = clientList(dataset, { active_only: true });
+  assert.equal(client.days_since_real_service, 4);
+  assert.equal(client.flags.includes("No Recent Contact"), false);
+  assert.equal(client.flags.includes("No Services"), false);
+});
+
+test("Last Start Date after an enrollment's exit does not count toward that enrollment", () => {
+  const dataset = buildRows([{ "Last Start Date": "2026-10-01" }]);
+  assert.equal(dataset.services.length, 0);
+  assert.equal(dataset.enrollments[0].service_count, 0);
 });
 
 for (const dateField of ["Start Start Date", "Start Date Date"]) {
@@ -179,7 +212,7 @@ for (const dateField of ["Start Start Date", "Start Date Date"]) {
     }]), /Invalid CSV date/);
   });
 
-  test(`${dateField} fills blank attendance only in the inclusive temporary window`, () => {
+  test(`${dateField} fills blank attendance from September 2026 onward, ahead of Last Start Date`, () => {
     const dataset = buildRows(
       ["2026-08-31", "2026-09-01", "2026-10-26", "2026-11-30", "2026-12-01"].map((date) => ({
         "Project Start Date": "2025-04-22",
@@ -189,9 +222,9 @@ for (const dateField of ["Start Start Date", "Start Date Date"]) {
       }))
     );
     assert.deepEqual(dataset.services.map((service) => service["Service Attendance Date"]), [
-      "2026-09-01", "2026-10-26", "2026-11-30",
+      "2026-09-01", "2026-10-26", "2026-11-30", "2026-12-01",
     ]);
-    assert.equal(dataset.enrollments[0].service_count, 3);
+    assert.equal(dataset.enrollments[0].service_count, 4);
   });
 
   test(`${dateField} fallback restores recent contact without promoting attempted engagement`, (t) => {
