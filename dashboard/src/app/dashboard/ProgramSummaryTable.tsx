@@ -91,8 +91,8 @@ export function ProgramSummaryTable({ programs }: { programs: ProgramSummaryRow[
                 <td style={{ fontWeight: 500 }}>{r.program}</td>
                 <td style={{ textAlign: "right" }}>{r.active}</td>
                 <td style={{ textAlign: "right" }}>{r.exits}</td>
-                <td style={{ textAlign: "right" }}>{r.perm_pct}%</td>
-                <td style={{ textAlign: "right" }}>{r.positive_pct}%</td>
+                <td style={{ textAlign: "right" }}>{r.perm_exits} ({r.perm_pct}%)</td>
+                <td style={{ textAlign: "right" }}>{r.positive_exits} ({r.positive_pct}%)</td>
                 <td style={{ textAlign: "right" }}>{r.zero_services}</td>
                 <td style={{ textAlign: "right" }}>{r.avg_los}</td>
               </tr>

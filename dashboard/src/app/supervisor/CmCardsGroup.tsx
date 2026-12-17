@@ -283,7 +283,7 @@ const CLIENT_COLUMNS: Array<{
 ];
 
 function ClientsTab({ clients, onClientClick }: { clients: ClientEntry[]; onClientClick: (c: ClientEntry) => void }) {
-  const [status, setStatus] = useState<ClientStatusFilter>("all");
+  const [status, setStatus] = useState<ClientStatusFilter>("active");
   const [sortKey, setSortKey] = useState<ClientSortKey>("days_in_program");
   const [sortDirection, setSortDirection] = useState<ClientSortDirection>("desc");
   const visibleClients = useMemo(

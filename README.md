@@ -9,7 +9,7 @@ Live: <https://www.dashboard.firststepcommunities.org>
 
 ```bash
 cd C:\Users\MarcoDelFava\PycharmProjects\PythonProject\FSC_Code\fsc_dashboard\dashboard
-npx tsx scripts/push-dataset.ts "C:\Users\MarcoDelFava\PycharmProjects\PythonProject\FSC_Code\fsc_dashboard\sac_connection_model client_model 2026-12-14T1111.csv"
+npx tsx scripts/push-dataset.ts "C:\Users\MarcoDelFava\PycharmProjects\PythonProject\FSC_Code\fsc_dashboard\sac_connection_model client_model 2026-12-14T1213.csv"
 ```
 
 ## Run Dashboard - 3 Tier report in hmis
@@ -106,6 +106,10 @@ docs/                          ← Reference documents & legacy scripts
 | `/report/preview` | **Report Preview** — Clean HTML rendering for PDF conversion (internal) |
 | `/api/report/generate` | **Generate PDF Report** — Puppeteer-based PDF generation from preview HTML |
 
+In the Program Summary on the executive dashboard and report preview, **Perm %**
+and **Positive %** show the exit count followed by the percentage, e.g.
+`113 (21.3%)`.
+
 ---
 
 ## Data Ingestion
@@ -155,8 +159,8 @@ Its client drawer includes both active and exited enrollments, sorted by days in
 program. A returning client can therefore appear twice: an exited enrollment with
 an older last-service date, and a current enrollment with a recent one. Services
 after an enrollment's exit must not update that historical enrollment.
-In the supervisor drawer's Clients tab, use the Status filter to show all
-enrollments (the default), active only, or exited only. Click any column header
+In the supervisor drawer's Clients tab, use the Status filter to show active
+only (the default), all enrollments, or exited only. Click any column header
 to sort, then click it again to reverse the order. Risk sorts by severity;
 Status sorts active versus exited, then by exit date. Missing values sort last
 in either direction. Filtering affects only the client table, not CM totals or
