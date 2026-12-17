@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { isAdminEmail } from "@/lib/acl";
+import { isAdminEmail, PAGE_ROLES } from "@/lib/acl";
 import type { UserRole } from "@/lib/acl";
 
 export function TopNav({ email, role }: { email: string | null; role?: UserRole | null }) {
@@ -9,7 +9,7 @@ export function TopNav({ email, role }: { email: string | null; role?: UserRole 
 
   const showSupervisor = ["admin", "executive", "cm_supervisor"].includes(effectiveRole);
   const showClients    = ["admin", "executive", "cm_supervisor", "shelter_supervisor"].includes(effectiveRole);
-  const showUpload     = ["admin", "executive"].includes(effectiveRole);
+  const showUpload     = admin || (role != null && PAGE_ROLES.upload.includes(role));
 
   return (
     <nav className="topnav">

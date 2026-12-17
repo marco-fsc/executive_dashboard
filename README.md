@@ -9,7 +9,7 @@ Live: <https://www.dashboard.firststepcommunities.org>
 
 ```bash
 cd C:\Users\MarcoDelFava\PycharmProjects\PythonProject\FSC_Code\fsc_dashboard\dashboard
-npx tsx scripts/push-dataset.ts "C:\Users\MarcoDelFava\PycharmProjects\PythonProject\FSC_Code\fsc_dashboard\sac_connection_model client_model 2026-12-14T1213.csv"
+npx tsx scripts/push-dataset.ts "C:\Users\MarcoDelFava\PycharmProjects\PythonProject\FSC_Code\fsc_dashboard\sac_connection_model client_model 2026-12-17T1130.csv"
 ```
 
 ## Run Dashboard - 3 Tier report in hmis
@@ -190,7 +190,16 @@ the day it is opened.
 
 ### Option A — Upload via browser
 
-Sign in and visit `/upload`. The CSV is processed server-side and stored in Vercel Blob.
+1. Sign in as an administrator, executive, or Director/CM Supervisor and open **Upload**.
+2. Click **Open Source Report in Clarity HS**, run the report, and download **CSV → All results**.
+3. Choose the downloaded CSV (up to 400 MiB), click **Upload & Process**, and keep the tab open.
+4. Wait for **Dashboard updated** and check the row count and timestamp. Click **View updated dashboard**.
+
+The browser uploads directly to private Vercel Blob in parts. The server processes
+the temporary CSV, saves the dataset, and attempts to remove the CSV after processing.
+The report link alone does not refresh the dashboard.
+Uploading replaces the shared dataset for all programs. Director/CM Supervisors
+still see only their assigned program in dashboard views.
 
 ### Option B — Push from local machine
 

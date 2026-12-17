@@ -3,12 +3,13 @@
 import Image from "next/image";
 import { upload } from "@vercel/blob/client";
 import { useState } from "react";
+import { MAX_CSV_BYTES } from "@/lib/csv-upload";
 
 const INCOMPLETE_THRESHOLD = 4999;
 
 type FileStatus =
   | { kind: "none" }
-  | { kind: "ok"; name: string; rows: number }
+  | { kind: "ok"; name: string; rows?: number }
   | { kind: "warning"; name: string; rows: number };
 
 type UploadPhase = "idle" | "uploading" | "processing" | "done" | "error";
@@ -27,8 +28,21 @@ export default function UploadForm() {
     setPhase("idle");
     if (!file) { setFileStatus({ kind: "none" }); return; }
 
+    // For large files, preview only enough lines to check for a truncated export.
+    const input = e.currentTarget;
+    setFileStatus({ kind: "none" });
+    if (file.size > MAX_CSV_BYTES) {
+      setMessage({ text: `CSV exceeds the ${MAX_CSV_BYTES / 1024 / 1024} MiB limit. Contact the dashboard administrator.`, ok: false });
+      return;
+    }
+    const preview = file.slice(0, 8 * 1024 * 1024);
     const reader = new FileReader();
     reader.onload = (ev) => {
+      if (input.files?.[0] !== file) return;
+      if (preview.size < file.size) {
+        setFileStatus({ kind: "ok", name: file.name });
+        return;
+      }
       const text = ev.target?.result as string ?? "";
       const rows = text.split("\n").filter((l) => l.trim().length > 0).length - 1;
       setFileStatus(rows <= INCOMPLETE_THRESHOLD
@@ -36,7 +50,7 @@ export default function UploadForm() {
         : { kind: "ok", name: file.name, rows }
       );
     };
-    reader.readAsText(file);
+    reader.readAsText(preview);
   }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -47,11 +61,12 @@ export default function UploadForm() {
     const fileInput = form.elements.namedItem("file") as HTMLInputElement | null;
     const file = fileInput?.files?.[0];
     if (!file) { setMessage({ text: "Select a CSV file.", ok: false }); return; }
+    if (file.size > MAX_CSV_BYTES || !/\.csv$/i.test(file.name) || !file.size) {
+      setMessage({ text: `Choose a nonempty CSV up to ${MAX_CSV_BYTES / 1024 / 1024} MiB.`, ok: false });
+      return;
+    }
 
     try {
-      // Step 1: upload directly from browser → Vercel Blob.
-      // upload-handle returns 200 immediately for blob.upload-completed
-      // so upload() resolves as soon as bytes reach Blob (no hang at 99%).
       setPhase("uploading");
       setProgress(0);
 
@@ -59,15 +74,16 @@ export default function UploadForm() {
       const uploadAbortController = new AbortController();
       const uploadTimeout = window.setTimeout(() => {
         uploadAbortController.abort();
-      }, 4 * 60 * 1000);
+      }, 30 * 60 * 1000);
 
       let blob;
       try {
         blob = await upload(
-          `csv-uploads/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
+          `csv-uploads/${crypto.randomUUID()}.csv`,
           file,
           {
-            access: "public",
+            access: "private",
+            contentType: "text/csv",
             handleUploadUrl: "/api/data/upload-handle",
             multipart: true,
             abortSignal: uploadAbortController.signal,
@@ -81,27 +97,26 @@ export default function UploadForm() {
         window.clearTimeout(uploadTimeout);
       }
 
-      // Step 2: server ingests from Blob URL
       setPhase("processing");
       setProgress(100);
 
       const res = await fetch("/api/data/process", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ blobUrl: blob.url, filename: file.name }),
+        body: JSON.stringify({ pathname: blob.pathname, filename: file.name }),
       });
 
       const text = await res.text();
-      let json: { ok?: boolean; error?: string; meta?: { uploadedAt: string } } = {};
+      let json: { ok?: boolean; error?: string; meta?: { uploadedAt: string; rawRows: number } } = {};
       try { json = JSON.parse(text); } catch { /* plain text error */ }
 
-      if (!res.ok || !json.ok) {
-        setMessage({ text: `Upload failed: ${json.error ?? text.slice(0, 200)}`, ok: false });
+      if (!res.ok || !json.ok || !json.meta) {
+        setMessage({ text: `Processing failed: ${json.error ?? `Unexpected server response (HTTP ${res.status}). Check the dashboard before retrying.`}`, ok: false });
         setPhase("error");
         return;
       }
 
-      setMessage({ text: `Upload complete. Processed at: ${json.meta?.uploadedAt ?? ""}`, ok: true });
+      setMessage({ text: `Dashboard updated: ${json.meta.rawRows.toLocaleString()} rows processed at ${new Date(json.meta.uploadedAt).toLocaleString()}.`, ok: true });
       setPhase("done");
       form.reset();
       setFileStatus({ kind: "none" });
@@ -140,7 +155,8 @@ export default function UploadForm() {
 
         {fileStatus.kind !== "none" && (
           <div style={{ fontSize: 13, color: "var(--color-muted)" }}>
-            <strong>{fileStatus.name}</strong> — {fileStatus.rows.toLocaleString()} data rows detected
+            <strong>{fileStatus.name}</strong>
+            {fileStatus.rows !== undefined && ` — ${fileStatus.rows.toLocaleString()} data rows detected`}
           </div>
         )}
 
@@ -173,6 +189,7 @@ export default function UploadForm() {
         {message && (
           <p style={{ margin: 0, fontWeight: 600, color: message.ok ? "#0a3622" : "#842029", background: message.ok ? "#d1e7dd" : "#f8d7da", padding: "10px 14px", borderRadius: 6 }}>
             {message.text}
+            {message.ok && <> <a href="/dashboard">View updated dashboard</a></>}
           </p>
         )}
       </div>

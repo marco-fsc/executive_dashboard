@@ -14,7 +14,7 @@ export interface AclEntry {
  * Page-level access: which roles are allowed on each route.
  *   executive          — all pages
  *   board              — executive KPI dashboard only
- *   cm_supervisor      — executive dashboard (own program) + case managers + clients (own program)
+ *   cm_supervisor      — program-scoped dashboard, case managers, and clients + shared dataset upload
  *   shelter_supervisor — executive dashboard (own program) + clients (own program) only
  *   admin              — everything
  */
@@ -22,7 +22,7 @@ export const PAGE_ROLES = {
   dashboard: ["admin", "executive", "board", "cm_supervisor", "shelter_supervisor"] as UserRole[],
   supervisor: ["admin", "executive", "cm_supervisor"] as UserRole[],
   clients: ["admin", "executive", "cm_supervisor", "shelter_supervisor"] as UserRole[],
-  upload: ["admin", "executive"] as UserRole[],
+  upload: ["admin", "executive", "cm_supervisor"] as UserRole[],
 } as const;
 
 export interface Acl {

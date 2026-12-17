@@ -1,4 +1,5 @@
 import Papa from "papaparse";
+import { Readable } from "node:stream";
 
 import type { Dataset, Enrollment, ISODateString, ServiceEvent } from "@/lib/dataset";
 
@@ -58,24 +59,51 @@ function cleanRowKeys(row: Record<string, unknown>): Record<string, unknown> {
 }
 
 export function buildDatasetFromRawCsv(csvText: string, sourceFilename?: string): Dataset {
-  const parsed = Papa.parse<Record<string, unknown>>(csvText, {
-    header: true,
-    skipEmptyLines: true,
-    transformHeader: (h) => String(h ?? "").trim(),
-  });
+  const builder = datasetBuilder(sourceFilename);
+  Papa.parse<Record<string, unknown>>(csvText, builder.config);
+  return builder.finish();
+}
 
-  if (parsed.errors?.length) {
-    const first = parsed.errors[0];
-    throw new Error(`CSV parse error: ${first.message}`);
+export async function buildDatasetFromCsvStream(stream: ReadableStream<Uint8Array>, sourceFilename: string) {
+  const builder = datasetBuilder(sourceFilename);
+  // Decode across byte boundaries and give Papa enough input to detect the CSV dialect.
+  async function* chunks() {
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value, { stream: true });
+        if (text.length >= 65536) {
+          yield text;
+          text = "";
+        }
+      }
+      yield text + decoder.decode();
+    } finally {
+      await reader.cancel();
+      reader.releaseLock();
+    }
   }
+  const input = Readable.from(chunks());
+  try {
+    await new Promise<void>((resolve, reject) => {
+      Papa.parse<Record<string, unknown>>(input, {
+        ...builder.config,
+        complete: () => resolve(),
+        error: reject,
+      });
+    });
+    return builder.finish();
+  } finally {
+    input.destroy();
+  }
+}
 
-  const rawRows = (parsed.data ?? []).map(cleanRowKeys);
-  const fields = parsed.meta.fields ?? [];
-  const perServiceStartField = ["Start Start Date", "Start Date Date"].find((field) => fields.includes(field));
-  // Exports without a per-service start column still carry the rolled-up `Last Start Date`.
-  const serviceStartDateField =
-    perServiceStartField ?? (fields.includes("Last Start Date") ? "Last Start Date" : undefined);
-
+function datasetBuilder(sourceFilename?: string) {
+  let rawRows = 0;
   const services: ServiceEvent[] = [];
 
   type TmpEnrollment = Enrollment & {
@@ -96,10 +124,28 @@ type SvcAgg = {
 
   const svcAggByKey = new Map<string, SvcAgg>();
 
-  for (const raw of rawRows) {
+  // Aggregate one chunk at a time instead of retaining two copies of every parsed row.
+  const config = {
+    header: true,
+    skipEmptyLines: true,
+    transformHeader: (h: string) => h.trim(),
+    chunkSize: 1024 * 1024,
+    chunk({ data, errors, meta }: Papa.ParseResult<Record<string, unknown>>) {
+      if (errors.length) throw new Error(`CSV parse error: ${errors[0].message}`);
+      const fields = meta.fields ?? [];
+      const perServiceStartField = ["Start Start Date", "Start Date Date"].find((field) => fields.includes(field));
+      const serviceStartDateField =
+        perServiceStartField ?? (fields.includes("Last Start Date") ? "Last Start Date" : undefined);
+      rawRows += data.length;
+      for (const row of data) addRow(cleanRowKeys(row), perServiceStartField, serviceStartDateField);
+    },
+  };
+  return { config, finish: () => finishDataset(enrollmentsByKey, svcAggByKey, services, rawRows, sourceFilename) };
+
+  function addRow(raw: Record<string, unknown>, perServiceStartField?: string, serviceStartDateField?: string) {
     const program = String(raw["Name"] ?? "").trim();
     const start = toISODate(raw["Project Start Date"], "Project Start Date");
-    if (!program || !start) continue;
+    if (!program || !start) return;
 
     const uidHash = String(raw["Unique Identifier"] ?? "").trim();
     const key = `${uidHash}|${program}|${start}`;
@@ -200,6 +246,13 @@ type SvcAgg = {
     }
   }
 
+}
+
+function finishDataset(
+  enrollmentsByKey: Map<string, Enrollment>,
+  svcAggByKey: Map<string, { realCount: number; attemptedCount: number; reminderCount: number; lastDate: string; lastRealDate: string }>,
+  services: ServiceEvent[], rawRows: number, sourceFilename?: string
+): Dataset {
   const today = new Date();
   const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
@@ -260,7 +313,7 @@ type SvcAgg = {
     meta: {
       uploadedAt: new Date().toISOString(),
       sourceFilename,
-      rawRows: rawRows.length,
+      rawRows,
     },
     enrollments,
     services,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { PAGE_ROLES, readAcl, resolveRole } from "@/lib/acl";
 import { buildDatasetFromRawCsv } from "@/lib/ingest";
 import { writeCurrentDataset } from "@/lib/blob-dataset-store";
 
@@ -7,8 +8,12 @@ export const runtime = "nodejs";
 
 export async function POST(req: Request) {
   const session = await auth();
-  if (!session) {
+  if (!session?.user?.email) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  const user = resolveRole(session.user.email, await readAcl());
+  if (!user || !PAGE_ROLES.upload.includes(user.role)) {
+    return NextResponse.json({ error: "Upload access required." }, { status: 403 });
   }
 
   const form = await req.formData();

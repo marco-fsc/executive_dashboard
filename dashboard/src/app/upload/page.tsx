@@ -46,14 +46,14 @@ export default async function UploadPage() {
               Open Source Report in Clarity HS →
             </div>
             <div style={{ fontSize: 13, opacity: 0.8 }}>
-              Export the latest SUP2 CSV from this Looker report, then upload it below.
+              Run the report, then download as CSV with All results selected.
             </div>
           </div>
           <span style={{ fontSize: 32, flexShrink: 0 }}>↗</span>
         </a>
 
         <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--color-muted)" }}>
-          Upload the latest SUP2 CSV export. Data is stored privately in Vercel Blob.
+          Choose the downloaded CSV and click Upload &amp; Process. Keep this tab open until you see Dashboard updated.
         </p>
         <UploadForm />
       </main>

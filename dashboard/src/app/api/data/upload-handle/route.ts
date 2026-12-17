@@ -1,49 +1,34 @@
 import { NextResponse } from "next/server";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { auth } from "@/auth";
+import { PAGE_ROLES, readAcl, resolveRole } from "@/lib/acl";
+import { isCsvUploadPath, MAX_CSV_BYTES } from "@/lib/csv-upload";
 
 export const runtime = "nodejs";
 
-/**
- * Handles the two-phase Vercel Blob client-upload protocol.
- *
- * Phase 1 (blob.generate-client-token): auth-check + return upload token.
- * Phase 2 (blob.upload-completed): browser confirms bytes are in Blob.
- *   We return 200 immediately — processing happens via /api/data/process.
- *   We bypass handleUpload's signature verification for phase 2 because
- *   it can fail in certain environments and cause upload() to hang at 99%.
- */
 export async function POST(request: Request) {
-  const body = (await request.json()) as HandleUploadBody;
-
-  // Phase 2: browser notifies us the upload is done — just ack it.
-  if (body.type === "blob.upload-completed") {
-    return NextResponse.json({
-      type: "blob.upload-completed",
-      response: "ok",
-    });
-  }
-
-  // Phase 1: generate a client token (auth required).
   const session = await auth();
-  if (!session) {
+  if (!session?.user?.email) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  const user = resolveRole(session.user.email, await readAcl());
+  if (!user || !PAGE_ROLES.upload.includes(user.role)) {
+    return NextResponse.json({ error: "Upload access required." }, { status: 403 });
   }
 
   try {
+    const body = (await request.json()) as HandleUploadBody;
+    if (body.type !== "blob.generate-client-token" || !isCsvUploadPath(body.payload.pathname)) {
+      return NextResponse.json({ error: "Invalid CSV upload." }, { status: 400 });
+    }
     const jsonResponse = await handleUpload({
       body,
       request,
       onBeforeGenerateToken: async () => ({
-        allowedContentTypes: [
-          "text/csv",
-          "application/csv",
-          "text/plain",
-          "application/octet-stream",
-        ],
-        maximumSizeInBytes: 100 * 1024 * 1024, // 100 MB
+        allowedContentTypes: ["text/csv"],
+        maximumSizeInBytes: MAX_CSV_BYTES,
+        addRandomSuffix: false,
       }),
-      onUploadCompleted: async () => {},
     });
     return NextResponse.json(jsonResponse);
   } catch (err: unknown) {

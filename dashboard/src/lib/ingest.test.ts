@@ -1,8 +1,31 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import Papa from "papaparse";
-import { buildDatasetFromRawCsv } from "./ingest";
+import { buildDatasetFromCsvStream, buildDatasetFromRawCsv } from "./ingest";
 import { clientList } from "./metrics";
+
+test("web CSV matches local ingestion across split UTF-8, quoted fields and chunk boundaries", async () => {
+  const csv = "\uFEFFUnique Identifier,Name,Project Start Date,Service Item Name,Last Attendance Date\r\n" +
+    '1,"Café, Center",2026-01-01,"Visit\r\nnotes",2026-01-02\r\n'.repeat(1800);
+  const bytes = new TextEncoder().encode(csv);
+  const split = bytes.indexOf(0xc3) + 1;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of [bytes.slice(0, split), bytes.slice(split, 65543), bytes.slice(65543)]) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  const web = await buildDatasetFromCsvStream(stream, "test.csv");
+  const local = buildDatasetFromRawCsv(csv);
+  assert.equal(web.meta.rawRows, 1800);
+  assert.deepEqual(web.enrollments, local.enrollments);
+  assert.deepEqual(web.services, local.services);
+});
+
+test("web CSV rejects invalid dates instead of publishing partial data", async () => {
+  const csv = "Unique Identifier,Name,Project Start Date\n1,Program,2026-01-01\n2,Program,invalid";
+  await assert.rejects(buildDatasetFromCsvStream(new Blob([csv]).stream(), "test.csv"), /Invalid CSV date/);
+});
 
 function buildRows(rows: Array<Record<string, string>>) {
   return buildDatasetFromRawCsv(Papa.unparse(rows.map((row) => ({

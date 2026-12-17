@@ -2,13 +2,16 @@ import { auth } from "@/auth";
 import { SignInButton, SignOutButton } from "@/app/_components/AuthButtons";
 import { TopNav } from "@/app/_components/TopNav";
 import { LocalAdminLogin } from "@/app/_components/LocalAdminLogin";
+import { PAGE_ROLES, readAcl, resolveRole } from "@/lib/acl";
 
 export default async function HomePage() {
   const session = await auth();
+  const email = session?.user?.email;
+  const userRole = email ? resolveRole(email, await readAcl()) : null;
 
   return (
     <>
-      <TopNav email={session?.user?.email ?? null} />
+      <TopNav email={email ?? null} role={userRole?.role} />
       <main>
         <h1>FSC Dashboard</h1>
         <p>Sign in with your Microsoft account or a local administrator account.</p>
@@ -28,7 +31,7 @@ export default async function HomePage() {
               <li><a href="/dashboard">Executive dashboard</a></li>
               <li><a href="/supervisor">Supervisor dashboard</a></li>
               <li><a href="/clients">Client list</a></li>
-              <li><a href="/upload">Upload data</a></li>
+              {userRole && PAGE_ROLES.upload.includes(userRole.role) && <li><a href="/upload">Upload data</a></li>}
             </ul>
             <div style={{ marginTop: 16 }}>
               <SignOutButton />

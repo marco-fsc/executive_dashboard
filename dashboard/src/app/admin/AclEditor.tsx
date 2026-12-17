@@ -28,7 +28,7 @@ const ROLE_COLORS: Record<EditableRole, { bg: string; color: string }> = {
 const ROLE_DESC: Record<EditableRole, string> = {
   executive:         "All pages and all programs",
   board:             "Executive KPI dashboard only",
-  cm_supervisor:     "Executive dashboard + Case Managers + Clients (own program only)",
+  cm_supervisor:     "Executive dashboard + Case Managers + Clients (own program only) + shared dataset upload",
   shelter_supervisor: "Executive dashboard + Clients (own program only)",
 };
 

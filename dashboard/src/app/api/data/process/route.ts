@@ -1,77 +1,49 @@
 import { NextResponse } from "next/server";
-import { del } from "@vercel/blob";
+import { del, get } from "@vercel/blob";
 import { auth } from "@/auth";
-import { buildDatasetFromRawCsv } from "@/lib/ingest";
+import { PAGE_ROLES, readAcl, resolveRole } from "@/lib/acl";
+import { isCsvUploadPath } from "@/lib/csv-upload";
+import { buildDatasetFromCsvStream } from "@/lib/ingest";
 import { writeCurrentDataset } from "@/lib/blob-dataset-store";
 
 export const runtime = "nodejs";
-// Allow up to 5 minutes for large CSV processing
 export const maxDuration = 300;
 
-/**
- * Triggered by the client after a successful direct-to-Blob upload.
- * Downloads the raw CSV from Vercel Blob, ingests it into a dataset,
- * saves it, then deletes the temporary raw CSV blob.
- */
 export async function POST(req: Request) {
   const session = await auth();
-  if (!session) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!session?.user?.email) {
+    return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+  }
+  const user = resolveRole(session.user.email, await readAcl());
+  if (!user || !PAGE_ROLES.upload.includes(user.role)) {
+    return NextResponse.json({ error: "Upload access required." }, { status: 403 });
   }
 
-  const body = (await req.json()) as { blobUrl?: string; filename?: string };
-  if (!body.blobUrl) {
-    return NextResponse.json({ error: "missing_blob_url" }, { status: 400 });
+  const { pathname, filename } = await req.json();
+  if (!isCsvUploadPath(pathname) || typeof filename !== "string" || !/\.csv$/i.test(filename)) {
+    return NextResponse.json({ error: "Select a CSV report." }, { status: 400 });
   }
 
-  // Download the CSV from Vercel Blob
-  let csvText: string;
+  let stage = "retrieve the uploaded file";
   try {
-    const csvRes = await fetch(body.blobUrl);
-    if (!csvRes.ok) {
-      throw new Error(`Failed to fetch uploaded file: HTTP ${csvRes.status}`);
+    const blob = await get(pathname, { access: "private", useCache: false });
+    if (!blob?.stream) {
+      return NextResponse.json({ error: "Upload not found. Please upload again." }, { status: 404 });
     }
-    csvText = await csvRes.text();
-  } catch (err: unknown) {
-    console.error("[process] fetch blob failed:", err);
-    return NextResponse.json(
-      { error: `Could not retrieve uploaded file: ${err instanceof Error ? err.message : String(err)}` },
-      { status: 500 }
-    );
-  }
-
-  // Ingest the CSV
-  let dataset;
-  try {
-    dataset = buildDatasetFromRawCsv(csvText, body.filename);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error("[process] ingest failed:", message);
-    // Clean up the temporary blob even on failure
-    await del(body.blobUrl).catch(() => {});
-    return NextResponse.json({ error: `Processing failed: ${message}` }, { status: 422 });
-  }
-
-  // Save the processed dataset
-  try {
+    stage = "process the CSV";
+    const dataset = await buildDatasetFromCsvStream(blob.stream, filename);
+    if (!dataset.enrollments.length) {
+      return NextResponse.json({ error: "No enrollments found. Check the report and export All results." }, { status: 422 });
+    }
+    stage = "save the dashboard data";
     await writeCurrentDataset(dataset);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error("[process] blob write failed:", message);
-    await del(body.blobUrl).catch(() => {});
-    return NextResponse.json({ error: `Storage failed: ${message}` }, { status: 500 });
+    return NextResponse.json({ ok: true, meta: dataset.meta });
+  } catch (err) {
+    console.error(`[process] Failed to ${stage}`, err instanceof Error ? err.name : "Unknown error");
+    const parsing = stage === "process the CSV";
+    const error = parsing && err instanceof Error ? err.message : `Could not ${stage}. Please try again.`;
+    return NextResponse.json({ error }, { status: parsing ? 422 : 500 });
+  } finally {
+    await del(pathname).catch((err) => console.warn("[process] Temporary CSV cleanup failed", err));
   }
-
-  // Delete the temporary raw CSV blob
-  await del(body.blobUrl).catch((err) =>
-    console.warn("[process] could not delete temp blob:", err)
-  );
-
-  console.info("[process] success:", {
-    filename: body.filename,
-    enrollments: dataset.enrollments.length,
-    services: dataset.services.length,
-  });
-
-  return NextResponse.json({ ok: true, meta: dataset.meta });
 }

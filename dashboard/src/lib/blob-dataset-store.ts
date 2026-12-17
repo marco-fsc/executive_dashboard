@@ -32,7 +32,7 @@ async function streamToText(stream: ReadableStream<Uint8Array>): Promise<string>
 
 export async function readCurrentDataset(): Promise<Dataset | null> {
   ensureBlobToken();
-  const res = await get(CURRENT_PATHNAME, { access: "private" });
+  const res = await get(CURRENT_PATHNAME, { access: "private", useCache: false });
   if (!res || res.statusCode !== 200 || !res.stream) return null;
   const text = await streamToText(res.stream);
   return JSON.parse(text) as Dataset;
